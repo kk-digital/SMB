@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SMB Control System</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            position: relative;
+            width: 100%; /* 确保容器宽度能适应 */
+        }
+
+        .lang-switcher {
+            position: absolute;
+            top: 25px;
+            right: 30px;
+            z-index: 10;
+        }
+
+        .lang-switcher button {
+            padding: 8px 16px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.3s ease;
+        }
+
+        .lang-switcher button:hover {
+            background-color: #2980b9;
+        }
+
+        .header { text-align: center; margin-bottom: 30px; }
+        .header h1 { font-size: 2.5em; color: #2c3e50; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1); }
+        .status-bar { display: flex; justify-content: space-around; align-items: stretch; margin-bottom: 30px; padding: 15px; background: rgba(52, 152, 219, 0.1); border-radius: 10px; gap: 15px; }
+        .status-item { text-align: center; padding: 10px; border-radius: 8px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+        .status-item strong { margin-bottom: 5px; }
+        .status-item div { word-break: break-word; } /* 允许长单词换行 */
+        .status-item.online { background: rgba(46, 204, 113, 0.2); border: 2px solid #2ecc71; }
+        .status-item.offline { background: rgba(231, 76, 60, 0.2); border: 2px solid #e74c3c; }
+        .tabs { display: flex; margin-bottom: 20px; border-bottom: 2px solid #ecf0f1; }
+        .tab { padding: 15px 25px; background: #ecf0f1; border: none; cursor: pointer; font-size: 16px; font-weight: bold; transition: all 0.3s ease; border-radius: 10px 10px 0 0; margin-right: 5px; }
+        .tab.active { background: #3498db; color: white; transform: translateY(-2px); }
+        .tab:hover { background: #3498db; color: white; }
+        .tab-content { display: none; padding: 20px; background: white; border-radius: 0 10px 10px 10px; box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1); }
+        .tab-content.active { display: block; }
+        .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .control-group { background: #f8f9fa; padding: 20px; border-radius: 15px; border: 2px solid #e9ecef; transition: all 0.3s ease; margin-top: 20px; }
+        .control-group:first-child { margin-top: 0; }
+        .control-group:hover { transform: translateY(-5px); box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1); }
+        .control-group h3 { margin-bottom: 15px; color: #2c3e50; font-size: 1.3em; border-bottom: 2px solid #3498db; padding-bottom: 8px; }
+        .pump-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px; }
+        .pump-item { background: white; padding: 15px; border-radius: 10px; border: 1px solid #dee2e6; transition: all 0.3s ease; }
+        .pump-item:hover { border-color: #3498db; box-shadow: 0 3px 10px rgba(52, 152, 219, 0.2); }
+        .pump-item h4 { margin-bottom: 10px; color: #34495e; }
+        .pump-control-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .btn { padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: bold; transition: all 0.3s ease; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2); }
+        .btn-primary { background: linear-gradient(45deg, #3498db, #2980b9); color: white; }
+        .btn-success { background: linear-gradient(45deg, #2ecc71, #27ae60); color: white; }
+        .btn-danger { background: linear-gradient(45deg, #e74c3c, #c0392b); color: white; }
+        .btn-warning { background: linear-gradient(45deg, #f39c12, #e67e22); color: white; }
+        .btn-secondary { background: linear-gradient(45deg, #95a5a6, #7f8c8d); color: white; }
+        .input-group { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .input-group label { min-width: 80px; font-weight: bold; color: #34495e; }
+        .input-group input { flex: 1; padding: 8px 12px; border: 2px solid #ddd; border-radius: 6px; font-size: 14px; transition: all 0.3s ease; }
+        .input-group input:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1); }
+        .valve-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 20px; }
+        .valve-btn { padding: 15px; border: 2px solid #bdc3c7; background: white; border-radius: 10px; cursor: pointer; transition: all 0.3s ease; font-weight: bold; text-align: center; }
+        .valve-btn:hover { transform: scale(1.05); box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2); }
+        .valve-btn.selected { background: linear-gradient(45deg, #e74c3c, #c0392b); color: white; border-color: #c0392b; }
+        .sensor-display { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .sensor-item { background: white; padding: 20px; border-radius: 10px; text-align: center; border: 2px solid #ecf0f1; transition: all 0.3s ease; }
+        .sensor-item:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1); }
+        .sensor-value { font-size: 2em; font-weight: bold; color: #2c3e50; margin-bottom: 5px; }
+        .sensor-label { color: #7f8c8d; font-size: 0.9em; }
+        .system-actions { display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px; }
+        .pump-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 20px; }
+        .pump-status-item { background: white; padding: 12px; border-radius: 8px; border: 1px solid #dee2e6; font-size: 12px; transition: all 0.3s ease; }
+        .pump-status-item.online { border-color: #2ecc71; background: rgba(46, 204, 113, 0.1); }
+        .pump-status-item.offline { border-color: #e74c3c; background: rgba(231, 76, 60, 0.1); }
+        .loading { opacity: 0.6; pointer-events: none; }
+        .notification { position: fixed; top: 20px; right: 20px; padding: 15px 25px; border-radius: 8px; color: white; font-weight: bold; z-index: 1000; transform: translateX(110%); transition: transform 0.5s ease-in-out; white-space: nowrap; }
+        .notification.show { transform: translateX(0); }
+        .notification.success { background: linear-gradient(45deg, #2ecc71, #27ae60); }
+        .notification.error { background: linear-gradient(45deg, #e74c3c, #c0392b); }
+        .valve-group {
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #ecf0f1;
+        }
+        .valve-group h4 {
+            color: #34495e;
+            margin-bottom: 15px;
+            font-size: 1.1em;
+        }
+        .valve-group-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+            gap: 10px;
+        }
+
+        /* --- 手机端适配优化 (已加强) --- */
+        @media (max-width: 768px) {
+            body {
+                padding: 10px 5px; /* 减少左右边距 */
+                font-size: 14px; /* 调整基础字体大小 */
+            }
+            .container {
+                padding: 15px 10px; /* 减少容器左右内边距 */
+            }
+            .header h1 {
+                font-size: 1.8em; /* 减小标题字体 */
+            }
+            .lang-switcher {
+                top: 15px;
+                right: 15px;
+            }
+            /* 状态栏垂直堆叠，并允许文字换行 */
+            .status-bar {
+                flex-direction: column;
+                gap: 10px;
+                padding: 10px;
+            }
+            .status-item {
+                min-height: 60px; /* 给予换行后足够的高度 */
+            }
+            .tabs {
+                flex-wrap: wrap;
+                gap: 5px; /* 增加标签之间的间隙 */
+            }
+            .tab {
+                padding: 12px 10px;
+                font-size: 14px;
+                flex-grow: 1; /* 让标签平分宽度 */
+                text-align: center;
+                margin-right: 0;
+            }
+            .control-group {
+                padding: 15px;
+            }
+            .control-grid,
+            .pump-controls,
+            .sensor-display,
+            .pump-status-grid {
+                grid-template-columns: 1fr; /* 全部改为单列布局 */
+            }
+            /* 输入组垂直堆叠 */
+            .input-group {
+                flex-direction: column;
+                align-items: stretch; /* 让内部元素撑满宽度 */
+                gap: 8px;
+            }
+            .input-group label {
+                min-width: unset;
+                text-align: left;
+            }
+            /* 泵控制按钮组垂直堆叠 */
+            .pump-control-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .pump-control-row .btn {
+                width: 100%;
+            }
+            /* 系统操作按钮垂直堆叠 */
+            .system-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .system-actions .btn {
+                width: 100%;
+            }
+            .valve-group-grid {
+                grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="lang-switcher">
+            <button id="lang-btn" onclick="toggleLanguage()">中文</button>
+        </div>
+        <div class="header">
+            <h1 data-lang-key="headerTitle">🔧 SMB控制系统</h1>
+            <p data-lang-key="headerSubtitle">工业自动化控制平台</p>
+        </div>
+        <div class="status-bar">
+            <div class="status-item" id="can-status">
+                <strong data-lang-key="statusCanDevice">CAN设备</strong>
+                <div id="can-status-text">...</div>
+            </div>
+            <div class="status-item" id="sensor-status">
+                <strong data-lang-key="statusSensor">传感器</strong>
+                <div id="sensor-status-text">...</div>
+            </div>
+            <div class="status-item" id="pump-monitor-status">
+                <strong data-lang-key="statusPumpMonitor">泵监控</strong>
+                <div id="pump-monitor-status-text">...</div>
+            </div>
+        </div>
+        <div class="tabs">
+            <button class="tab active" onclick="showTab(event, 'can-control')" data-lang-key="tabCanControl">CAN控制</button>
+            <button class="tab" onclick="showTab(event, 'pump-control')" data-lang-key="tabPumpControl">泵控制</button>
+            <button class="tab" onclick="showTab(event, 'valve-control')" data-lang-key="tabValveControl">阀门控制</button>
+            <button class="tab" onclick="showTab(event, 'sensor-monitor')" data-lang-key="tabSensorMonitor">传感器监控</button>
+        </div>
+        <div id="can-control" class="tab-content active">
+            <div class="control-group">
+                <h3 data-lang-key="canTitle">📡 CAN设备管理</h3>
+                <div class="input-group">
+                    <button class="btn btn-primary" onclick="initCAN()" data-lang-key="btnInitCan">初始化CAN设备</button>
+                    <button class="btn btn-secondary" onclick="closeCAN()" data-lang-key="btnCloseCan">关闭CAN设备</button>
+                </div>
+                <div class="input-group">
+                    <label data-lang-key="labelDeviceStatus">设备状态：</label>
+                    <span id="can-device-status">...</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <h3 data-lang-key="systemActionsTitle">⚠️ 系统操作</h3>
+                <div class="system-actions" style="margin-top: 0;">
+                    <button class="btn btn-danger" onclick="stopSystem()" data-lang-key="btnStopSystem">停止系统</button>
+                </div>
+            </div>
+        </div>
+        <div id="pump-control" class="tab-content">
+            <div class="control-group">
+                <h3 data-lang-key="pumpTitle">⚙️ 泵控制</h3>
+                <div class="pump-controls" id="pump-controls"></div>
+                <div class="system-actions">
+                    <button class="btn btn-danger" onclick="stopAllPumps()" data-lang-key="btnStopAllPumps">停止所有泵</button>
+                    <button class="btn btn-primary" onclick="setAllPumpSpeeds()" data-lang-key="btnSetAllPumpSpeeds">设置所有泵速度</button>
+                </div>
+            </div>
+            <div class="control-group">
+                <h3 data-lang-key="pumpMonitorTitle">📊 泵状态监控</h3>
+                <div class="input-group">
+                    <button class="btn btn-success" onclick="startPumpMonitoring()" data-lang-key="btnStartMonitoring">启动监控</button>
+                    <button class="btn btn-danger" onclick="stopPumpMonitoring()" data-lang-key="btnStopMonitoring">停止监控</button>
+                </div>
+                <div class="pump-status-grid" id="pump-status-grid"></div>
+            </div>
+
+            <div class="control-group">
+                <h3 data-lang-key="injectPumpTitle">💉 注入泵控制</h3>
+                <div class="system-actions">
+                    <button class="btn btn-success" onclick="injectPumpInput()" data-lang-key="btnInjectInput">注入输入</button>
+                    <button class="btn btn-warning" onclick="injectPumpOutput()" data-lang-key="btnInjectOutput">注入输出</button>
+                </div>
+            </div>
+
+        </div>
+        <div id="valve-control" class="tab-content">
+            <div class="control-group">
+                <h3 data-lang-key="valveTitle">🔧 阀门控制</h3>
+                <div class="valve-grid" id="valve-grid"></div>
+                <div class="system-actions">
+                    <button class="btn btn-primary" onclick="turnValve()" data-lang-key="btnExecuteValve">执行阀门操作</button>
+                    <button class="btn btn-success" onclick="turnOnAllValves()" data-lang-key="btnOpenAllValves">打开所有阀门</button>
+                    <button class="btn btn-danger" onclick="turnOffAllValves()" data-lang-key="btnCloseAllValves">关闭所有阀门</button>
+                </div>
+            </div>
+        </div>
+        <div id="sensor-monitor" class="tab-content">
+            <div class="control-group">
+                <h3 data-lang-key="sensorTitle">🌡️ 传感器监控</h3>
+                <div class="input-group">
+                    <button class="btn btn-success" onclick="startSensorMonitoring()" data-lang-key="btnStartSensor">启动传感器监控</button>
+                    <button class="btn btn-danger" onclick="stopSensorMonitoring()" data-lang-key="btnStopSensor">停止传感器监控</button>
+                </div>
+                <div class="sensor-display">
+                    <div class="sensor-item">
+                        <div class="sensor-value" id="ph-value">--</div>
+                        <div class="sensor-label" data-lang-key="sensorPH">pH值</div>
+                    </div>
+                    <div class="sensor-item">
+                        <div class="sensor-value" id="temp-value">--</div>
+                        <div class="sensor-label" data-lang-key="sensorTemp">温度 (°C)</div>
+                    </div>
+                    <div class="sensor-item">
+                        <div class="sensor-value" id="ec-value">--</div>
+                        <div class="sensor-label" data-lang-key="sensorEC">EC值</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const translations = {
+            pageTitle: { en: 'SMB Control System', zh: 'SMB控制系统' },
+            headerTitle: { en: '🔧 SMB Control System', zh: '🔧 SMB控制系统' },
+            headerSubtitle: { en: 'Industrial Automation Control Platform', zh: '工业自动化控制平台' },
+            statusCanDevice: { en: 'CAN Device', zh: 'CAN设备' },
+            statusSensor: { en: 'Sensor', zh: '传感器' },
+            statusPumpMonitor: { en: 'Pump Monitor', zh: '泵监控' },
+            statusConnected: { en: 'Connected', zh: '已连接' },
+            statusNotConnected: { en: 'Not Connected', zh: '未连接' },
+            statusRunning: { en: 'Running', zh: '运行中' },
+            statusNotStarted: { en: 'Not Started', zh: '未启动' },
+            statusLoading: { en: 'Loading...', zh: '加载中...' },
+            tabCanControl: { en: 'CAN Control', zh: 'CAN控制' },
+            tabPumpControl: { en: 'Pump Control', zh: '泵控制' },
+            tabValveControl: { en: 'Valve Control', zh: '阀门控制' },
+            tabSensorMonitor: { en: 'Sensor Monitor', zh: '传感器监控' },
+            canTitle: { en: '📡 CAN Device Management', zh: '📡 CAN设备管理' },
+            btnInitCan: { en: 'Initialize CAN Device', zh: '初始化CAN设备' },
+            btnCloseCan: { en: 'Close CAN Device', zh: '关闭CAN设备' },
+            labelDeviceStatus: { en: 'Device Status:', zh: '设备状态：' },
+            pumpTitle: { en: '⚙️ Pump Control', zh: '⚙️ 泵控制' },
+            btnStopAllPumps: { en: 'Stop All Pumps', zh: '停止所有泵' },
+            btnSetAllPumpSpeeds: { en: 'Set All Pump Speeds', zh: '设置所有泵速度' },
+            pumpMonitorTitle: { en: '📊 Pump Status Monitor', zh: '📊 泵状态监控' },
+            btnStartMonitoring: { en: 'Start Monitoring', zh: '启动监控' },
+            btnStopMonitoring: { en: 'Stop Monitoring', zh: '停止监控' },
+            pumpLabelSpeed: { en: 'Speed:', zh: '速度:' },
+            btnSet: { en: 'Set', zh: '设置' },
+            btnForward: { en: 'Forward', zh: '正向' },
+            btnReverse: { en: 'Reverse', zh: '反向' },
+            btnStop: { en: 'Stop', zh: '停止' },
+            pumpStatusRun: { en: 'RUN', zh: '运行' },
+            pumpStatusStop: { en: 'STOP', zh: '停止' },
+            pumpStatusOffline: { en: 'OFFLINE', zh: '离线' },
+            valveTitle: { en: '🔧 Valve Control', zh: '🔧 阀门控制' },
+            btnExecuteValve: { en: 'Execute Valve Action', zh: '执行阀门操作' },
+            btnOpenAllValves: { en: 'Open All Valves', zh: '打开所有阀门' },
+            btnCloseAllValves: { en: 'Close All Valves', zh: '关闭所有阀门' },
+            sensorTitle: { en: '🌡️ Sensor Monitor', zh: '🌡️ 传感器监控' },
+            btnStartSensor: { en: 'Start Sensor Monitoring', zh: '启动传感器监控' },
+            btnStopSensor: { en: 'Stop Sensor Monitoring', zh: '停止传感器监控' },
+            sensorPH: { en: 'pH Value', zh: 'pH值' },
+            sensorTemp: { en: 'Temperature (°C)', zh: '温度 (°C)' },
+            sensorEC: { en: 'EC Value', zh: 'EC值' },
+            systemActionsTitle: { en: '⚠️ System Actions', zh: '⚠️ 系统操作' },
+            btnStopSystem: { en: 'Stop System', zh: '停止系统' },
+
+            injectPumpTitle: { en: '💉 Inject Pump Control', zh: '💉 注入泵控制' },
+            btnInjectInput: { en: 'Inject Input', zh: '注入输入' },
+            btnInjectOutput: { en: 'Inject Output', zh: '注入输出' },
+            notify_injectInputSuccess: { en: 'Inject pump input command sent', zh: '注入泵输入指令已发送' },
+            notify_injectInputFail: { en: 'Failed to send inject pump input command', zh: '发送注入泵输入指令失败' },
+            notify_injectOutputSuccess: { en: 'Inject pump output command sent', zh: '注入泵输出指令已发送' },
+            notify_injectOutputFail: { en: 'Failed to send inject pump output command', zh: '发送注入泵输出指令失败' },
+
+            pumpDisplayNames: {
+                zh: ["OP_01_01", "IP_01_01", "OP_DI", "CP_01_01", "inject_pump", "CP_01_02", "IP_01_02", "OP_01_02", "IP_DI", "CP_01_03", "CP_01_04"],
+                en: ["OP_01_01", "IP_01_01", "OP_DI", "CP_01_01", "Inject Pump", "CP_01_02", "IP_01_02", "OP_01_02", "IP_DI", "CP_01_03", "CP_01_04"]
+            },
+            valveNames: {
+                zh: ["OV_01_04", "OV_01_03", "CV_01_02", "IV_01_04", "IV_01_03", "OV_01_02", "OV_01_01", "CV_01_01", "IV_01_02", "IV_01_01", "IV_01_05", "IV_01_06", "CV_01_03", "OV_01_05", "OV_01_06", "IV_01_07", "IV_01_08", "CV_01_04", "OV_01_07", "OV_01_08", "sampleport01", "sampleport02", "sampleport03", "sampleport04"],
+                en: ["OV_01_04", "OV_01_03", "CV_01_02", "IV_01_04", "IV_01_03", "OV_01_02", "OV_01_01", "CV_01_01", "IV_01_02", "IV_01_01", "IV_01_05", "IV_01_06", "CV_01_03", "OV_01_05", "OV_01_06", "IV_01_07", "IV_01_08", "CV_01_04", "OV_01_07", "OV_01_08", "Sample Port 01", "Sample Port 02", "Sample Port 03", "Sample Port 04"]
+            },
+            notify_canInitSuccess: { en: 'CAN device initialized successfully', zh: 'CAN设备初始化成功' },
+            notify_canInitFail: { en: 'Failed to initialize CAN device', zh: 'CAN设备初始化失败' },
+            notify_canClosed: { en: 'CAN device has been closed', zh: 'CAN设备已关闭' },
+            notify_canCloseFail: { en: 'Failed to close CAN device', zh: 'CAN设备关闭失败' },
+            notify_speedRangeError: { en: 'Speed must be between 0-1023', zh: '速度值必须在0-1023之间' },
+            notify_speedSet: { en: '{pumpName} speed set to {speed}', zh: '{pumpName} 速度设置为 {speed}' },
+            notify_speedSetFail: { en: 'Failed to set speed for {pumpName}', zh: '速度设置失败: {pumpName}' },
+            notify_directionSet: { en: '{pumpName} direction set to {direction}', zh: '{pumpName} 方向设置为 {direction}' },
+            notify_directionForward: { en: 'Forward', zh: '正向' },
+            notify_directionReverse: { en: 'Reverse', zh: '反向' },
+            notify_directionSetFail: { en: 'Failed to set direction for {pumpName}', zh: '方向设置失败: {pumpName}' },
+            notify_pumpStopped: { en: '{pumpName} has been stopped', zh: '{pumpName} 已停止' },
+            notify_pumpStopFail: { en: 'Failed to stop {pumpName}', zh: '停止失败: {pumpName}' },
+            notify_allPumpsStopped: { en: 'All pumps have been stopped', zh: '所有泵已停止' },
+            notify_allPumpsStopFail: { en: 'Failed to stop all pumps', zh: '停止所有泵失败' },
+            notify_valveActionSuccess: { en: 'Valve action executed', zh: '阀门操作已执行' },
+            notify_valveActionFail: { en: 'Valve action failed', zh: '阀门操作失败' },
+            notify_allValvesOpen: { en: 'All valves have been opened', zh: '所有阀门已打开' },
+            notify_allValvesOpenFail: { en: 'Failed to open all valves', zh: '打开所有阀门失败' },
+            notify_allValvesClosed: { en: 'All valves have been closed', zh: '所有阀门已关闭' },
+            notify_allValvesClosedFail: { en: 'Failed to close all valves', zh: '关闭所有阀门失败' },
+            notify_sensorStart: { en: 'Sensor monitoring started', zh: '传感器监控已启动' },
+            notify_sensorStartFail: { en: 'Failed to start sensor monitoring', zh: '启动传感器监控失败' },
+            notify_sensorStop: { en: 'Sensor monitoring stopped', zh: '传感器监控已停止' },
+            notify_sensorStopFail: { en: 'Failed to stop sensor monitoring', zh: '停止传感器监控失败' },
+            notify_pumpMonitorStart: { en: 'Pump monitoring started', zh: '泵状态监控已启动' },
+            notify_pumpMonitorStartFail: { en: 'Failed to start pump monitoring', zh: '启动泵状态监控失败' },
+            notify_pumpMonitorStop: { en: 'Pump monitoring stopped', zh: '泵状态监控已停止' },
+            notify_pumpMonitorStopFail: { en: 'Failed to stop pump monitoring', zh: '停止泵状态监控失败' },
+            notify_systemStopped: { en: 'System has been stopped', zh: '系统已停止' },
+            notify_systemStopFail: { en: 'Failed to stop system', zh: '停止系统失败' }
+        };
+
+        // --- 以下的 JavaScript 逻辑部分保持不变 ---
+
+        let currentLang = 'zh';
+        const socket = io();
+        let selectedValves = new Set();
+
+        function setLanguage(lang) {
+            currentLang = lang;
+            localStorage.setItem('language', lang);
+
+            document.querySelectorAll('[data-lang-key]').forEach(element => {
+                const key = element.getAttribute('data-lang-key');
+                if (translations[key] && translations[key][lang]) {
+                    element.textContent = translations[key][lang];
+                }
+            });
+
+            document.title = translations.pageTitle[lang];
+            document.getElementById('lang-btn').textContent = lang === 'en' ? '中文' : 'English';
+
+            const loadingText = translations.statusLoading[lang];
+            document.getElementById('can-status-text').textContent = loadingText;
+            document.getElementById('sensor-status-text').textContent = loadingText;
+            document.getElementById('pump-monitor-status-text').textContent = loadingText;
+            document.getElementById('can-device-status').textContent = loadingText;
+
+            initializeUI(lang);
+            loadStatus();
+        }
+
+        function toggleLanguage() {
+            const newLang = currentLang === 'en' ? 'zh' : 'en';
+            setLanguage(newLang);
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const savedLang = localStorage.getItem('language');
+            const browserLang = navigator.language || navigator.userLanguage;
+            let initialLang = 'zh';
+            if (savedLang) {
+                initialLang = savedLang;
+            } else if (browserLang.toLowerCase().startsWith('en')) {
+                initialLang = 'en';
+            }
+            setLanguage(initialLang);
+        });
+
+        socket.on('connect', () => console.log('Connected to server'));
+        socket.on('sensor_data', data => updateSensorDisplay(data));
+        socket.on('pump_status', data => updatePumpStatusDisplay(data));
+        socket.on('status_update', data => updateStatusBar(data));
+        function showTab(evt, tabName) {
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
+            document.getElementById(tabName).classList.add('active');
+            evt.currentTarget.classList.add('active');
+        }
+
+        function showNotification(messageKey, type = 'success', replacements = {}) {
+            let message = translations[messageKey] ? translations[messageKey][currentLang] : messageKey;
+            for (const key in replacements) {
+                message = message.replace(`{${key}}`, replacements[key]);
+            }
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            setTimeout(() => notification.classList.add('show'), 100);
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => document.body.removeChild(notification), 500);
+            }, 3000);
+        }
+
+        async function apiRequest(url, data = null) {
+            try {
+                const options = { method: data ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' } };
+                if (data) options.body = JSON.stringify(data);
+                const response = await fetch(url, options);
+                const result = await response.json();
+                if (!result.success) throw new Error(result.error || 'Request failed');
+                return result;
+            } catch (error) {
+                console.error('API Error:', error);
+                throw error;
+            }
+        }
+
+        async function initCAN() { try { const result = await apiRequest('/api/init_can', {}); showNotification('notify_canInitSuccess'); updateStatusBar({can_open: result.can_open}); } catch (error) { showNotification('notify_canInitFail', 'error'); } }
+        async function closeCAN() { try { const result = await apiRequest('/api/close_can', {}); showNotification('notify_canClosed'); updateStatusBar({can_open: result.can_open}); } catch (error) { showNotification('notify_canCloseFail', 'error'); } }
+        async function setPumpSpeed(pumpName) { const input = document.getElementById(`speed-${pumpName}`); const speed = parseInt(input.value); if (isNaN(speed) || speed < 0 || speed > 1023) { showNotification('notify_speedRangeError', 'error'); return; } try { await apiRequest('/api/pump/set_speed', { pump_name: pumpName, speed: speed }); const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; showNotification('notify_speedSet', 'success', { pumpName: pumpDisplayName, speed: speed }); } catch (error) { const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; showNotification('notify_speedSetFail', 'error', { pumpName: pumpDisplayName }); } }
+        async function setPumpDirection(pumpName, direction) { try { await apiRequest('/api/pump/set_direction', { pump_name: pumpName, direction: direction }); const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; const dirText = direction === '1' ? translations.notify_directionForward[currentLang] : translations.notify_directionReverse[currentLang]; showNotification('notify_directionSet', 'success', { pumpName: pumpDisplayName, direction: dirText }); } catch (error) { const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; showNotification('notify_directionSetFail', 'error', { pumpName: pumpDisplayName }); } }
+        async function stopPump(pumpName) { try { await apiRequest('/api/pump/stop', {pump_name: pumpName}); const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; showNotification('notify_pumpStopped', 'success', { pumpName: pumpDisplayName }); } catch (error) { const pumpDisplayName = document.getElementById(`h4-${pumpName}`).textContent; showNotification('notify_pumpStopFail', 'error', { pumpName: pumpDisplayName }); } }
+        async function stopAllPumps() { try { await apiRequest('/api/pump/stop_all', {}); showNotification('notify_allPumpsStopped'); } catch (error) { showNotification('notify_allPumpsStopFail', 'error'); } }
+        async function setAllPumpSpeeds() { const pumpKeys = ['Pump1', 'Pump2', 'Pump3', 'Pump4', 'Pump5', 'Pump6', 'Pump7', 'Pump8', 'Pump9', 'Pump10', 'Pump11']; for (const pump of pumpKeys) { const input = document.getElementById(`speed-${pump}`); if (input && input.value) { await setPumpSpeed(pump); await new Promise(resolve => setTimeout(resolve, 100)); } } }
+        function toggleValve(valveId) { const button = document.getElementById(`valve-${valveId}`); if (selectedValves.has(valveId)) { selectedValves.delete(valveId); button.classList.remove('selected'); } else { selectedValves.add(valveId); button.classList.add('selected'); } apiRequest('/api/valve/toggle', {valve_id: valveId}); }
+        async function turnValve() { try { await apiRequest('/api/valve/turn', {}); showNotification('notify_valveActionSuccess'); selectedValves.clear(); document.querySelectorAll('.valve-btn').forEach(btn => btn.classList.remove('selected')); } catch (error) { showNotification('notify_valveActionFail', 'error'); } }
+        async function turnOnAllValves() { try { await apiRequest('/api/valve/turn_on_all', {}); showNotification('notify_allValvesOpen'); } catch (error) { showNotification('notify_allValvesOpenFail', 'error'); } }
+        async function turnOffAllValves() { try { await apiRequest('/api/valve/turn_off_all', {}); showNotification('notify_allValvesClosed'); } catch (error) { showNotification('notify_allValvesClosedFail', 'error'); } }
+        async function startSensorMonitoring() { try { await apiRequest('/api/sensor/start', {}); showNotification('notify_sensorStart'); updateStatusBar({sensor_running: true}); } catch (error) { showNotification('notify_sensorStartFail', 'error'); } }
+        async function stopSensorMonitoring() { try { await apiRequest('/api/sensor/stop', {}); showNotification('notify_sensorStop'); updateStatusBar({sensor_running: false}); } catch (error) { showNotification('notify_sensorStopFail', 'error'); } }
+        async function startPumpMonitoring() { try { await apiRequest('/api/pump_monitor/start', {}); showNotification('notify_pumpMonitorStart'); updateStatusBar({pump_monitor_running: true}); } catch (error) { showNotification('notify_pumpMonitorStartFail', 'error'); } }
+        async function stopPumpMonitoring() { try { await apiRequest('/api/pump_monitor/stop', {}); showNotification('notify_pumpMonitorStop'); updateStatusBar({pump_monitor_running: false}); } catch (error) { showNotification('notify_pumpMonitorStopFail', 'error'); } }
+        async function stopSystem() { try { await apiRequest('/api/system/stop', {}); showNotification('notify_systemStopped'); } catch (error) { showNotification('notify_systemStopFail', 'error'); } }
+
+        async function injectPumpInput() {
+            try {
+                await apiRequest('/api/inject_pump/input', {});
+                showNotification('notify_injectInputSuccess');
+            } catch (error) {
+                showNotification('notify_injectInputFail', 'error');
+            }
+        }
+        async function injectPumpOutput() {
+            try {
+                await apiRequest('/api/inject_pump/output', {});
+                showNotification('notify_injectOutputSuccess');
+            } catch (error) {
+                showNotification('notify_injectOutputFail', 'error');
+            }
+        }
+
+        function updateStatusBar(data) {
+            if (data.can_open !== undefined) {
+                const canStatus = document.getElementById('can-status');
+                const statusKey = data.can_open ? 'statusConnected' : 'statusNotConnected';
+                const statusText = translations[statusKey][currentLang];
+                canStatus.className = `status-item ${data.can_open ? 'online' : 'offline'}`;
+                document.getElementById('can-status-text').textContent = statusText;
+                document.getElementById('can-device-status').textContent = statusText;
+            }
+            if (data.sensor_running !== undefined) {
+                const sensorStatus = document.getElementById('sensor-status');
+                const statusKey = data.sensor_running ? 'statusRunning' : 'statusNotStarted';
+                sensorStatus.className = `status-item ${data.sensor_running ? 'online' : 'offline'}`;
+                document.getElementById('sensor-status-text').textContent = translations[statusKey][currentLang];
+            }
+            if (data.pump_monitor_running !== undefined) {
+                const pumpMonitorStatus = document.getElementById('pump-monitor-status');
+                const statusKey = data.pump_monitor_running ? 'statusRunning' : 'statusNotStarted';
+                pumpMonitorStatus.className = `status-item ${data.pump_monitor_running ? 'online' : 'offline'}`;
+                document.getElementById('pump-monitor-status-text').textContent = translations[statusKey][currentLang];
+            }
+        }
+
+        function updateSensorDisplay(data) {
+            document.getElementById('ph-value').textContent = data.pH.toFixed(2);
+            document.getElementById('temp-value').textContent = data.temperature.toFixed(1);
+            document.getElementById('ec-value').textContent = data.EC.toString();
+        }
+
+        function updatePumpStatusDisplay(data) {
+            const grid = document.getElementById('pump-status-grid');
+            if(!grid) return;
+            grid.innerHTML = '';
+            const pumpDisplayNames = translations.pumpDisplayNames[currentLang];
+            const pumpKeys = ['Pump1', 'Pump2', 'Pump3', 'Pump4', 'Pump5', 'Pump6', 'Pump7', 'Pump8', 'Pump9', 'Pump10', 'Pump11'];
+
+            Object.entries(data).forEach(([pumpName, status]) => {
+                const index = pumpKeys.indexOf(pumpName);
+                if (index === -1) return;
+
+                const item = document.createElement('div');
+                item.className = `pump-status-item ${status.online ? 'online' : 'offline'}`;
+                const displayName = pumpDisplayNames[index] || pumpName;
+
+                const runStatus = status.running ? translations.pumpStatusRun[currentLang] : translations.pumpStatusStop[currentLang];
+                const statusText = status.online ?
+                    `${runStatus} | ${status.direction} | ${status.speed}` :
+                    translations.pumpStatusOffline[currentLang];
+
+                item.innerHTML = `<strong>${displayName}:</strong> ${statusText}`;
+                grid.appendChild(item);
+            });
+        }
+
+function initializeUI(lang) {
+            const pumpKeys = ['Pump1', 'Pump2', 'Pump3', 'Pump4', 'Pump5', 'Pump6', 'Pump7', 'Pump8', 'Pump9', 'Pump10', 'Pump11'];
+            const pumpDisplayNames = translations.pumpDisplayNames[lang];
+            const pumpControls = document.getElementById('pump-controls');
+            pumpControls.innerHTML = '';
+
+            pumpKeys.forEach((pumpName, index) => {
+                const pumpItem = document.createElement('div');
+                pumpItem.className = 'pump-item';
+                pumpItem.innerHTML = `
+                    <h4 id="h4-${pumpName}">${pumpDisplayNames[index]}</h4>
+                    <div class="pump-control-row">
+                        <div class="input-group">
+                            <label>${translations.pumpLabelSpeed[lang]}</label>
+                            <input type="number" id="speed-${pumpName}" min="0" max="1023" value="600">
+                        </div>
+                        <button class="btn btn-primary" onclick="setPumpSpeed('${pumpName}')">${translations.btnSet[lang]}</button>
+                    </div>
+                    <div class="pump-control-row">
+                        <button class="btn btn-success" onclick="setPumpDirection('${pumpName}', '1')">${translations.btnForward[lang]}</button>
+                        <button class="btn btn-warning" onclick="setPumpDirection('${pumpName}', '0')">${translations.btnReverse[lang]}</button>
+                        <button class="btn btn-danger" onclick="stopPump('${pumpName}')">${translations.btnStop[lang]}</button>
+                    </div>
+                `;
+                pumpControls.appendChild(pumpItem);
+            });
+
+            const originalValveNames = translations.valveNames[lang];
+            const valveGrid = document.getElementById('valve-grid');
+            valveGrid.innerHTML = '';
+
+            const valveLayout = [
+                {
+                    controller: 'CAN101',
+                    valves: [
+                        { name: "IV01 01", pin: 5, originalIndex: 9 },
+                        { name: "IV01 02", pin: 4, originalIndex: 8 },
+                        { name: "CV01 01", pin: 3, originalIndex: 7 },
+                        { name: "OV01 01", pin: 2, originalIndex: 6 },
+                        { name: "OV01 02", pin: 1, originalIndex: 5 },
+                    ]
+                },
+                {
+                    controller: 'CAN102',
+                    valves: [
+                        { name: "IV01 03", pin: 5, originalIndex: 4 },
+                        { name: "IV01 04", pin: 4, originalIndex: 3 },
+                        { name: "CV01 02", pin: 3, originalIndex: 2 },
+                        { name: "OV01 03", pin: 2, originalIndex: 1 },
+                        { name: "OV01 04", pin: 1, originalIndex: 0 },
+                    ]
+                },
+                {
+                    controller: 'CAN201',
+                    valves: [
+                        { name: "IV01 05", pin: 5, originalIndex: 10 },
+                        { name: "IV01 06", pin: 4, originalIndex: 11 },
+                        { name: "CV01 03", pin: 3, originalIndex: 12 },
+                        { name: "OV01 05", pin: 2, originalIndex: 13 },
+                        { name: "OV01 06", pin: 1, originalIndex: 14 },
+                    ]
+                },
+                {
+                    controller: 'CAN202',
+                    valves: [
+                        { name: "IV01 07", pin: 5, originalIndex: 15 },
+                        { name: "IV01 08", pin: 4, originalIndex: 16 },
+                        { name: "CV01 04", pin: 3, originalIndex: 17 },
+                        { name: "OV01 07", pin: 2, originalIndex: 18 },
+                        { name: "OV01 08", pin: 1, originalIndex: 19 },
+                    ]
+                },
+                {
+                    controller: 'CAN301 EXTRA',
+                    valves: [
+                        { name: originalValveNames[20], pin: null, originalIndex: 20 },
+                        { name: originalValveNames[21], pin: null, originalIndex: 21 },
+                        { name: originalValveNames[22], pin: null, originalIndex: 22 },
+                        { name: originalValveNames[23], pin: null, originalIndex: 23 },
+                    ]
+                }
+            ];
+
+            valveLayout.forEach(group => {
+                const groupDiv = document.createElement('div');
+                groupDiv.className = 'valve-group';
+
+                const title = document.createElement('h4');
+                title.textContent = group.controller;
+                groupDiv.appendChild(title);
+
+                const groupGrid = document.createElement('div');
+                groupGrid.className = 'valve-group-grid';
+
+                group.valves.forEach(valve => {
+                    const valveBtn = document.createElement('button');
+                    valveBtn.className = 'valve-btn';
+                    valveBtn.id = `valve-${valve.originalIndex}`;
+                    valveBtn.textContent = valve.pin ? `(${valve.pin}) ${valve.name}` : valve.name;
+                    valveBtn.onclick = () => toggleValve(valve.originalIndex);
+                    groupGrid.appendChild(valveBtn);
+                });
+
+                groupDiv.appendChild(groupGrid);
+                valveGrid.appendChild(groupDiv);
+            });
+        }
+
+        async function loadStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+
+                updateStatusBar(data);
+                updateSensorDisplay(data.sensor_values);
+                updatePumpStatusDisplay(data.pump_status);
+
+                selectedValves = new Set(data.selected_valves || []);
+                selectedValves.forEach(valveId => {
+                    const button = document.getElementById(`valve-${valveId}`);
+                    if (button) button.classList.add('selected');
+                });
+            } catch (error) {
+                console.error('Failed to load status:', error);
+            }
+        }
+
+        setInterval(loadStatus, 5000);
+    </script>
+</body>
+</html>
